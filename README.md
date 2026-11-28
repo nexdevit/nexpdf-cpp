@@ -3,7 +3,7 @@
 > This repository holds the open-source (MIT) bindings of **NexPDF**, a commercial PDF SDK.
 > The NexPDF engine it calls is proprietary and distributed separately as binaries; viewing works
 > without a key, and every other feature needs a NexPDF license key. Synced from the NexPDF source
-> tree at commit `75cef4a`.
+> tree at commit `f43c339`.
 
 
 A header-only C++17 layer over the C ABI (`crates/nexpdf-ffi/include/nexpdf.h`) with RAII and

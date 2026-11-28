@@ -1,9 +1,9 @@
 #pragma once
 // NexPDF for C++17: RAII and exceptions over the C ABI (nexpdf.h).
 //
-// Every C function is available: those that take a document as methods of nexpdf::Document, the
+// Every C function is available: those that take a document as methods of nexdevit::nexpdf::Document, the
 // rest as functions in namespace nexpdf. Options and results are the same JSON strings as in every
-// NexPDF SDK; std::nullopt passes NULL for optional strings. Failures throw nexpdf::Error with the
+// NexPDF SDK; std::nullopt passes NULL for optional strings. Failures throw nexdevit::nexpdf::Error with the
 // engine's message. A Document is movable, not copyable, and not thread-safe (use one document from
 // one thread at a time; different documents may be used on different threads).
 #include "nexpdf.h"
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace nexpdf {
+namespace nexdevit::nexpdf {
 
 /// A failed NexPDF call. code() is the negative status of activate_license, or 0.
 class Error : public std::runtime_error {
@@ -66,7 +66,7 @@ inline int32_t checked(int32_t v) {
 }
 
 inline void prepare(const NexPdfDocument* doc) {
-    if (!doc) throw std::logic_error("nexpdf::Document is empty (moved from)");
+    if (!doc) throw std::logic_error("nexdevit::nexpdf::Document is empty (moved from)");
     ::nexpdf_clear_error();
 }
 
@@ -168,4 +168,4 @@ inline bool is_licensed(const std::string& module) {
     return s.substr(i, end - i).find("\"" + module + "\"") != std::string::npos;
 }
 
-}  // namespace nexpdf
+}  // namespace nexdevit::nexpdf

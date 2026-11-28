@@ -24,7 +24,7 @@ else()
 endif()
 
 add_library(nexpdf INTERFACE)
-add_library(nexpdf::nexpdf ALIAS nexpdf)
+add_library(nexdevit::nexpdf ALIAS nexpdf)
 target_compile_features(nexpdf INTERFACE cxx_std_17)
 target_include_directories(nexpdf INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -43,7 +43,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
   add_executable(nexpdf_test tests/test_nexpdf.cpp)
-  target_link_libraries(nexpdf_test PRIVATE nexpdf::nexpdf)
+  target_link_libraries(nexpdf_test PRIVATE nexdevit::nexpdf)
   set_target_properties(nexpdf_test PROPERTIES BUILD_RPATH "${NEXPDF_LIB_DIR}")
   add_test(NAME nexpdf_test COMMAND nexpdf_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/sample.pdf")
 endif()

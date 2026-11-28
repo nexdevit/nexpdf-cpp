@@ -19,7 +19,7 @@ template <class F>
 static std::string error_of(F f) {
     try {
         f();
-    } catch (const nexpdf::Error& e) {
+    } catch (const nexdevit::nexpdf::Error& e) {
         return e.what();
     }
     return "";
@@ -32,8 +32,8 @@ static std::string env(const char* name, const char* fallback) {
 
 int main(int argc, char** argv) {
     std::string fixture = argc > 1 ? argv[1] : "tests/fixtures/sample.pdf";
-    CHECK(!nexpdf::version().empty());
-    auto doc = nexpdf::Document::open(fixture);
+    CHECK(!nexdevit::nexpdf::version().empty());
+    auto doc = nexdevit::nexpdf::Document::open(fixture);
     CHECK(doc.page_count() == 1);
     CHECK(doc.extract_page_text(0).find("Relatório") != std::string::npos);
     CHECK(doc.render_page_png(0, 72).at(0) == 0x89);
@@ -43,8 +43,8 @@ int main(int argc, char** argv) {
     CHECK(std::string(pdf.begin(), pdf.begin() + 4) == "%PDF");
     auto lin = doc.save_linearized();
     CHECK(std::string(lin.begin(), lin.begin() + 2048).find("/Linearized") != std::string::npos);
-    CHECK(error_of([] { nexpdf::register_standard_font({1, 2, 3}); }).find("font") != std::string::npos);
-    CHECK(!error_of([] { nexpdf::Document::open_bytes({'n', 'o'}); }).empty());
+    CHECK(error_of([] { nexdevit::nexpdf::register_standard_font({1, 2, 3}); }).find("font") != std::string::npos);
+    CHECK(!error_of([] { nexdevit::nexpdf::Document::open_bytes({'n', 'o'}); }).empty());
 
     std::string key = env("NEXPDF_LICENSE", "");
     if (key.empty()) {
@@ -58,13 +58,13 @@ int main(int argc, char** argv) {
         key = ss.str();
     }
     try {
-        nexpdf::activate_license("garbage", "server", "x");
+        nexdevit::nexpdf::activate_license("garbage", "server", "x");
         CHECK(false);
-    } catch (const nexpdf::Error& e) {
+    } catch (const nexdevit::nexpdf::Error& e) {
         CHECK(e.code() < 0);
     }
-    CHECK(nexpdf::activate_license(key, env("NEXPDF_PLATFORM", "server"), env("NEXPDF_APP_ID", "sdk-tests")) >= 1);
-    CHECK(nexpdf::is_licensed("editor"));
+    CHECK(nexdevit::nexpdf::activate_license(key, env("NEXPDF_PLATFORM", "server"), env("NEXPDF_APP_ID", "sdk-tests")) >= 1);
+    CHECK(nexdevit::nexpdf::is_licensed("editor"));
     CHECK(doc.add_blank_page() == 1);
     {
         auto first = doc.extract_pages({0});
@@ -77,9 +77,9 @@ int main(int argc, char** argv) {
     CHECK(doc.add_watermark("DRAFT") == 1);
     doc.encrypt_aes256("user", "owner");
     auto locked = doc.save_bytes();
-    CHECK(!error_of([&] { nexpdf::Document::open_bytes(locked); }).empty());
-    CHECK(nexpdf::Document::open_bytes(locked, std::string("user")).page_count() == 3);
-    CHECK(nexpdf::from_html("<h1>Olá</h1>").page_count() == 1);
+    CHECK(!error_of([&] { nexdevit::nexpdf::Document::open_bytes(locked); }).empty());
+    CHECK(nexdevit::nexpdf::Document::open_bytes(locked, std::string("user")).page_count() == 3);
+    CHECK(nexdevit::nexpdf::from_html("<h1>Olá</h1>").page_count() == 1);
     auto moved = std::move(doc);
     CHECK(!doc && moved);
     std::cout << "ok (licensed)\n";

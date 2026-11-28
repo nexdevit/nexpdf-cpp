@@ -4,7 +4,7 @@
 > The NexPDF engine it calls is proprietary and distributed separately as binaries; viewing works
 > without a key, and every other feature needs a NexPDF license key. The engine for each release is
 > attached to this repository's [Releases](../../releases). Synced from the NexPDF source tree at
-> commit `6b89202`.
+> commit `9ac53e8`.
 
 
 A header-only C++17 layer over the C ABI (`crates/nexpdf-ffi/include/nexpdf.h`) with RAII and
@@ -22,8 +22,17 @@ cargo build --release -p nexpdf-ffi     # target/release: shared and static libr
 ## CMake
 
 ```cmake
-add_subdirectory(path/to/nexpdf/sdks/cpp)          # or set NEXPDF_ROOT / NEXPDF_LIB_DIR
+add_subdirectory(path/to/nexpdf-cpp)
 target_link_libraries(app PRIVATE nexdevit::nexpdf)
+```
+
+The engine is found, in this order, in `NEXPDF_LIB_DIR` (the folder holding `libnexpdf_ffi`),
+`NEXPDF_ROOT/lib` (`NEXPDF_ROOT` is an unpacked `nexpdf-ffi-<version>-<platform>` release, which
+also provides `include/nexpdf.h`), `./lib`, then `target/release` of the NexPDF source tree. Pass
+them with `-D` or set them in the environment:
+
+```bash
+cmake -S . -B build -DNEXPDF_ROOT=/opt/nexpdf-ffi-1.0.0-macos-universal
 ```
 
 `-DNEXPDF_STATIC=ON` links `libnexpdf_ffi.a` (with the system libraries it needs) for a binary with

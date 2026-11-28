@@ -1,17 +1,28 @@
 cmake_minimum_required(VERSION 3.16)
 project(nexpdf_cpp LANGUAGES CXX)
 
-# Header-only C++17 wrapper over libnexpdf_ffi. NEXPDF_LIB_DIR is where the native library is:
-# $NEXPDF_LIB_DIR, else ./lib, else target/release of the NexPDF source tree around this folder.
+# Header-only C++17 wrapper over libnexpdf_ffi. NEXPDF_ROOT is an unpacked release folder
+# (nexpdf-ffi-<version>-<platform>, with lib/ and include/). NEXPDF_LIB_DIR is where the native
+# library is: $NEXPDF_LIB_DIR, else NEXPDF_ROOT/lib, else ./lib, else target/release of the NexPDF
+# source tree around this folder. Both can be CMake variables or environment variables.
+if(NOT DEFINED NEXPDF_ROOT AND DEFINED ENV{NEXPDF_ROOT})
+  set(NEXPDF_ROOT "$ENV{NEXPDF_ROOT}")
+endif()
+set(NEXPDF_ROOT "${NEXPDF_ROOT}" CACHE PATH "Unpacked NexPDF engine release (lib/ and include/)")
 set(_nexpdf_default_lib "${CMAKE_CURRENT_SOURCE_DIR}/lib")
 if(DEFINED ENV{NEXPDF_LIB_DIR})
   set(_nexpdf_default_lib "$ENV{NEXPDF_LIB_DIR}")
+elseif(NEXPDF_ROOT)
+  set(_nexpdf_default_lib "${NEXPDF_ROOT}/lib")
 elseif(NOT EXISTS "${_nexpdf_default_lib}" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../target/release")
   set(_nexpdf_default_lib "${CMAKE_CURRENT_SOURCE_DIR}/../../target/release")
 endif()
 set(NEXPDF_LIB_DIR "${_nexpdf_default_lib}" CACHE PATH "Directory holding libnexpdf_ffi")
-# nexpdf.h: include/ in a standalone copy, crates/nexpdf-ffi/include in the source tree.
+# nexpdf.h: include/ in a standalone copy, NEXPDF_ROOT/include, crates/nexpdf-ffi/include in the source tree.
 set(NEXPDF_C_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+if(NOT EXISTS "${NEXPDF_C_INCLUDE}/nexpdf.h" AND NEXPDF_ROOT AND EXISTS "${NEXPDF_ROOT}/include/nexpdf.h")
+  set(NEXPDF_C_INCLUDE "${NEXPDF_ROOT}/include")
+endif()
 if(NOT EXISTS "${NEXPDF_C_INCLUDE}/nexpdf.h")
   set(NEXPDF_C_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../../crates/nexpdf-ffi/include")
 endif()

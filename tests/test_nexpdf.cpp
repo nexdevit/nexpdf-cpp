@@ -33,6 +33,13 @@ static std::string env(const char* name, const char* fallback) {
 int main(int argc, char** argv) {
     std::string fixture = argc > 1 ? argv[1] : "tests/fixtures/sample.pdf";
     CHECK(!nexdevit::nexpdf::version().empty());
+    std::string dir = fixture.substr(0, fixture.find_last_of('/') + 1);
+    namespace nd = nexdevit::nexpdf::detail;
+    CHECK(nd::is_ebook_zip(nd::read_file(dir + "book.epub")));
+    CHECK(nd::is_ebook_zip(nd::read_file(dir + "comic.cbz")));
+    CHECK(!nd::is_ebook_zip(nd::read_file(dir + "office.docx")));
+    CHECK(nd::is_zip(nd::read_file(dir + "office.docx")));
+    CHECK(!nd::is_ebook_zip(nd::read_file(fixture)));
     auto doc = nexdevit::nexpdf::Document::open(fixture);
     CHECK(doc.page_count() == 1);
     CHECK(doc.extract_page_text(0).find("Relatório") != std::string::npos);
@@ -80,6 +87,8 @@ int main(int argc, char** argv) {
     CHECK(!error_of([&] { nexdevit::nexpdf::Document::open_bytes(locked); }).empty());
     CHECK(nexdevit::nexpdf::Document::open_bytes(locked, std::string("user")).page_count() == 3);
     CHECK(nexdevit::nexpdf::from_html("<h1>Olá</h1>").page_count() == 1);
+    CHECK(nexdevit::nexpdf::Document::open(dir + "book.epub").page_count() >= 1);
+    CHECK(nexdevit::nexpdf::Document::open(dir + "comic.cbz").page_count() == 2);
     auto moved = std::move(doc);
     CHECK(!doc && moved);
     std::cout << "ok (licensed)\n";

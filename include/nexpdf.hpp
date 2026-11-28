@@ -8,6 +8,7 @@
 // one thread at a time; different documents may be used on different threads).
 #include "nexpdf.h"
 
+#include <cctype>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
@@ -82,17 +83,71 @@ inline void write_file(const std::string& path, const std::vector<uint8_t>& data
     if (!f) throw Error("cannot write " + path);
 }
 
+inline uint32_t le16(const std::vector<uint8_t>& d, size_t i) { return d[i] | static_cast<uint32_t>(d[i + 1]) << 8; }
+
+inline bool ends_with(const std::string& s, const char* suffix) {
+    std::string t(suffix);
+    return s.size() >= t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0;
+}
+
+inline bool is_zip(const std::vector<uint8_t>& d) { return d.size() >= 4 && d[0] == 'P' && d[1] == 'K' && d[2] == 3 && d[3] == 4; }
+
+/// Entry names from a ZIP's central directory; empty when it cannot be found.
+inline std::vector<std::string> zip_names(const std::vector<uint8_t>& d) {
+    std::vector<std::string> names;
+    if (d.size() < 22) return names;
+    size_t eocd = 0;
+    bool found = false;
+    for (size_t i = d.size() - 22 + 1; i-- > 0 && i + 22 + 0xFFFF >= d.size();) {
+        if (d[i] == 'P' && d[i + 1] == 'K' && d[i + 2] == 5 && d[i + 3] == 6) { eocd = i; found = true; break; }
+    }
+    if (!found) return names;
+    size_t count = le16(d, eocd + 10), p = le16(d, eocd + 16) | static_cast<size_t>(le16(d, eocd + 18)) << 16;
+    for (; count > 0 && p + 46 <= d.size() && d[p] == 'P' && d[p + 1] == 'K' && d[p + 2] == 1 && d[p + 3] == 2; --count) {
+        size_t n = le16(d, p + 28), x = le16(d, p + 30), c = le16(d, p + 32);
+        if (p + 46 + n > d.size()) break;
+        names.emplace_back(reinterpret_cast<const char*>(d.data() + p + 46), n);
+        p += 46 + n + x + c;
+    }
+    return names;
+}
+
+/// EPUB, zipped FictionBook, XPS/OpenXPS, or a CBZ holding only pictures (for nexpdf_open_ebook),
+/// as opposed to a Word / Excel / PowerPoint file.
+inline bool is_ebook_zip(const std::vector<uint8_t>& d) {
+    if (!is_zip(d) || d.size() < 30) return false;
+    size_t n = le16(d, 26), x = le16(d, 28);
+    static const std::string epub = "application/epub+zip";
+    if (30 + n + x + epub.size() <= d.size() && std::string(reinterpret_cast<const char*>(d.data() + 30), n) == "mimetype" &&
+        std::string(reinterpret_cast<const char*>(d.data() + 30 + n + x), epub.size()) == epub)
+        return true;
+    int pictures = 0, others = 0;
+    for (std::string k : zip_names(d)) {
+        for (auto& ch : k) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (k == "meta-inf/container.xml" || ends_with(k, ".fb2") || ends_with(k, ".fdseq") || ends_with(k, ".fpage") ||
+            k.find(".fpage/") != std::string::npos)
+            return true;
+        if (ends_with(k, "/") || k.rfind("__macosx/", 0) == 0 || k == "comicinfo.xml" || ends_with(k, ".ds_store") || ends_with(k, "thumbs.db"))
+            continue;
+        if (ends_with(k, ".jpg") || ends_with(k, ".jpeg") || ends_with(k, ".png") || ends_with(k, ".tif") || ends_with(k, ".tiff"))
+            ++pictures;
+        else
+            ++others;
+    }
+    return pictures > 0 && others == 0;
+}
+
 }  // namespace detail
 
 class Document {
 public:
-    /// Opens a PDF (or a JPEG/PNG/TIFF picture) from bytes; Word, Excel and PowerPoint files are
-    /// converted. A password opens encrypted files.
+    /// Opens a PDF (or a JPEG/PNG/TIFF picture) from bytes; Word, Excel and PowerPoint files, EPUB /
+    /// FictionBook / XPS books and CBZ comics are converted. A password opens encrypted files.
     static Document open_bytes(const std::vector<uint8_t>& data, const std::optional<std::string>& password = std::nullopt) {
         ::nexpdf_clear_error();
         if (password) return adopt(::nexpdf_open_bytes_with_password(data.data(), data.size(), password->c_str()));
-        if (data.size() >= 4 && data[0] == 'P' && data[1] == 'K' && data[2] == 3 && data[3] == 4)
-            return adopt(::nexpdf_open_office(data.data(), data.size()));
+        if (detail::is_ebook_zip(data)) return adopt(::nexpdf_open_ebook(data.data(), data.size()));
+        if (detail::is_zip(data)) return adopt(::nexpdf_open_office(data.data(), data.size()));
         return adopt(::nexpdf_open_bytes(data.data(), data.size()));
     }
 

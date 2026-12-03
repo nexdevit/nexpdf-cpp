@@ -17,7 +17,7 @@ inline std::string invoke(const std::optional<std::string>& request_json = std::
 }
 
 /// `nexpdf_from_html`
-inline Document from_html(const std::optional<std::string>& html = std::nullopt) {
+inline Document from_html(const std::optional<std::string>& html) {
     ::nexpdf_clear_error();
     return Document::adopt(::nexpdf_from_html(detail::c_str(html)));
 }
@@ -60,9 +60,21 @@ inline std::string verify_signatures_json(const std::vector<uint8_t>& data) {
     return detail::take_string(::nexpdf_verify_signatures_json(data.data(), data.size()));
 }
 
-/// Production signatures. options_json: {"name","reason","location","contact","field","tsa_url",
-/// "ltv":true,"appearance":{"page":0,"rect":[llx,lly,urx,ury],"ink":"x,y;x,y|...","text":"..."}}.
+/// Production signatures. options_json: {"name","reason","location","contact","field","use_empty_field":false,"tsa_url",
+/// "ltv":true,"reserved":<bytes for the signature>,"appearance":{"page":0,"rect":[llx,lly,urx,ury],"ink":"x,y;x,y|...","text":"..."}}.
+/// "field": fully qualified name; an existing unsigned signature field of that name is signed in place
+/// (already signed, or not a signature field: error), another name creates that field. Without "field"
+/// a new "Signature<n>" field is added, unless "use_empty_field":true, which signs the first unsigned
+/// signature field (a new field when there is none). A signature put into an existing field uses its
+/// widget's page and rect, and gets the appearance (default text, or "appearance" ink/text) when the
+/// widget is visible. In a new field it is visible only with "appearance" (page, rect in PDF points;
+/// "text" lines may use {name} {date} {reason} {location}; "ink" strokes in 0..1, y down).
 /// p12 NULL = new self-signed certificate. Wrong password: empty result, last error "incorrect password".
+/// "policy": "icp-brasil-ad-rb" or "icp-brasil-ad-rt" (ICP-Brasil, DOC-ICP-15.03), or "icp-brasil" (AD-RB
+/// for level B-B, AD-RT for B-T and above): adds the signature-policy-identifier attribute and
+/// /Filter /PBAD_PAdES /SubFilter /PBAD.PAdES. AD-RT needs a time-stamp from an ICP-Brasil ACT.
+/// The verify functions report "policy": null or {"oid","name","hash_ok","icp_brasil","problems":[...]};
+/// ICP-Brasil signatures are checked against the bundled AC Raiz v5, v10, v11 and v12.
 inline std::string pkcs12_info_json(const std::vector<uint8_t>& data, const std::optional<std::string>& password = std::nullopt) {
     ::nexpdf_clear_error();
     return detail::take_string(::nexpdf_pkcs12_info_json(data.data(), data.size(), detail::c_str(password)));
@@ -78,6 +90,12 @@ inline std::vector<uint8_t> add_ltv(const std::vector<uint8_t>& data) {
 inline std::vector<uint8_t> external_signature_data(const std::vector<uint8_t>& prepared, const std::vector<uint8_t>& cert) {
     ::nexpdf_clear_error();
     return detail::take_bytes(::nexpdf_external_signature_data(prepared.data(), prepared.size(), cert.data(), cert.size()));
+}
+
+/// `nexpdf_external_signature_data_with_options`
+inline std::vector<uint8_t> external_signature_data_with_options(const std::vector<uint8_t>& prepared, const std::vector<uint8_t>& cert, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_external_signature_data_with_options(prepared.data(), prepared.size(), cert.data(), cert.size(), detail::c_str(options_json)));
 }
 
 /// `nexpdf_complete_external_signature`
@@ -97,4 +115,208 @@ inline std::string verify_signatures_with_roots_json(const std::vector<uint8_t>&
 inline Document open_bytes_with_password(const std::vector<uint8_t>& data, const std::optional<std::string>& password = std::nullopt) {
     ::nexpdf_clear_error();
     return Document::adopt(::nexpdf_open_bytes_with_password(data.data(), data.size(), detail::c_str(password)));
+}
+
+/// Fills a Word template and converts it to PDF. NULL on failure.
+inline Document template_docx_to_pdf(const std::vector<uint8_t>& template_bytes, const std::optional<std::string>& data_json = std::nullopt, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return Document::adopt(::nexpdf_template_docx_to_pdf(template_bytes.data(), template_bytes.size(), detail::c_str(data_json), detail::c_str(options_json)));
+}
+
+/// Fills a Word template; returns the new .docx (empty on failure). Free with nexpdf_free_bytes.
+inline std::vector<uint8_t> template_docx_fill(const std::vector<uint8_t>& template_bytes, const std::optional<std::string>& data_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_template_docx_fill(template_bytes.data(), template_bytes.size(), detail::c_str(data_json)));
+}
+
+/// Fills an HTML template (values HTML-escaped, {{{raw}}} not) and converts it to PDF. NULL on failure.
+inline Document template_html_to_pdf(const std::optional<std::string>& html_utf8, const std::optional<std::string>& data_json = std::nullopt, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return Document::adopt(::nexpdf_template_html_to_pdf(detail::c_str(html_utf8), detail::c_str(data_json), detail::c_str(options_json)));
+}
+
+/// nexpdf_add_document_timestamp for the bytes of a PDF file (e.g. straight from nexpdf_sign_pkcs12).
+inline std::vector<uint8_t> add_document_timestamp_bytes(const std::vector<uint8_t>& data, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_add_document_timestamp_bytes(data.data(), data.size(), detail::c_str(options_json)));
+}
+
+/// `nexpdf_document_timestamp_request`
+inline std::vector<uint8_t> document_timestamp_request(const std::vector<uint8_t>& prepared, const std::optional<std::string>& hash = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_document_timestamp_request(prepared.data(), prepared.size(), detail::c_str(hash)));
+}
+
+/// `nexpdf_complete_document_timestamp`
+inline std::vector<uint8_t> complete_document_timestamp(const std::vector<uint8_t>& prepared, const std::vector<uint8_t>& token) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_complete_document_timestamp(prepared.data(), prepared.size(), token.data(), token.size()));
+}
+
+/// Registers a TrueType/OpenType font (or .ttc) used for text the bundled fonts cannot show
+///  (CJK, Arabic, …) when XFA forms are laid out; the data is copied. 1, or -1.
+inline int32_t register_fallback_font(const std::vector<uint8_t>& data) {
+    ::nexpdf_clear_error();
+    return detail::checked(::nexpdf_register_fallback_font(data.data(), data.size()));
+}
+
+/// Same for a PNG or JPEG image (module: conversion); rect and points in pixels (origin top-left),
+///  page null.
+inline std::string read_barcodes_image_json(const std::vector<uint8_t>& data, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_string(::nexpdf_read_barcodes_image_json(data.data(), data.size(), detail::c_str(options_json)));
+}
+
+/// Loads an ONNX model and registers it. `options_json`: {"kind":"detection"|"recognition"|"classification",
+///  "languages":"ar+fa+ur","name":"arabic","input_height":48,"max_side":1536}. A recognition
+///  model needs its character dictionary (UTF-8, one symbol per line); a detection model takes
+///  NULL, and so does a text-direction classifier (0°/180°). A model of the same kind and name replaces the earlier one. 1, or 0 (last error).
+inline int32_t ocr_load_model(const std::optional<std::string>& options_json, const std::vector<uint8_t>& model, const std::optional<std::string>& dictionary = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::checked(::nexpdf_ocr_load_model(detail::c_str(options_json), model.data(), model.size(), detail::c_str(dictionary)));
+}
+
+/// [{"kind","name","languages":["ar",...],"symbols","size"}]
+inline std::string ocr_models_json() {
+    ::nexpdf_clear_error();
+    return detail::take_string(::nexpdf_ocr_models_json());
+}
+
+/// Unloads the models of any of `languages` ("ar+fa"); NULL or "" unloads all. Count removed.
+inline int32_t ocr_unload_models(const std::optional<std::string>& languages = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::checked(::nexpdf_ocr_unload_models(detail::c_str(languages)));
+}
+
+/// DER TimeStampReq over the value of the last signature (hash NULL = SHA-256). The signature
+///  must cover the whole file. Free with nexpdf_free_bytes.
+inline std::vector<uint8_t> signature_timestamp_request(const std::vector<uint8_t>& data, const std::optional<std::string>& hash = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_signature_timestamp_request(data.data(), data.size(), detail::c_str(hash)));
+}
+
+/// Stores a DER TimeStampResp or TimeStampToken in the last signature (signed bytes unchanged).
+///  The token must verify and be issued for that signature. Returns the PDF.
+inline std::vector<uint8_t> add_signature_timestamp(const std::vector<uint8_t>& data, const std::vector<uint8_t>& token) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_add_signature_timestamp(data.data(), data.size(), token.data(), token.size()));
+}
+
+/// HTTP requests nexpdf_add_ltv still needs: [{"method":"POST","url","content_type","body":"<base64>"}]
+///  given responses_json (NULL at first): the same objects plus "response":"<base64>" or, for a
+///  request that failed, "error":"HTTP 404". [] when nothing is missing.
+inline std::string ltv_requests_json(const std::vector<uint8_t>& data, const std::optional<std::string>& responses_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_string(::nexpdf_ltv_requests_json(data.data(), data.size(), detail::c_str(responses_json)));
+}
+
+/// nexpdf_add_ltv with the fetched answers (missing ones count as failed): adds /DSS as an
+///  incremental update and returns the PDF.
+inline std::vector<uint8_t> add_ltv_with_responses(const std::vector<uint8_t>& data, const std::optional<std::string>& responses_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_add_ltv_with_responses(data.data(), data.size(), detail::c_str(responses_json)));
+}
+
+/// nexpdf_template_docx_fill with options_json (NULL = defaults): "strict" (a missing field
+///  fails, naming it and where the tag is) and "locale" (en, pt, pt-BR, es, fr, de, it, nl, ...:
+///  month/day names and separators of date, number, currency and percent). Returns the filled
+///  .docx, empty on failure. Free with nexpdf_free_bytes.
+inline std::vector<uint8_t> template_docx_fill_with(const std::vector<uint8_t>& template_bytes, const std::optional<std::string>& data_json = std::nullopt, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_template_docx_fill_with(template_bytes.data(), template_bytes.size(), detail::c_str(data_json), detail::c_str(options_json)));
+}
+
+/// Full PAdES-B-LTA validation: for every document time-stamp, whether the /DSS of the revision
+///  it time-stamps holds every certificate and revocation entry (OCSP / CRL) for the chains of
+///  the earlier signatures, their signature time-stamp authorities and earlier document
+///  time-stamps. trust_roots_pem (nullable): PEM roots that need not be in the /DSS. Returns
+///  {"complete":bool,"timestamps":[{"field","time","valid","has_dss","complete","covers":[field],
+///  "issues":[{"field","role":"signer"|"signature-timestamp"|"document-timestamp","subject",
+///  "kind":"missing-certificate"|"missing-revocation"|"revoked"|"ocsp-bad-signature"|
+///  "ocsp-unauthorized-responder"|"ocsp-untrusted-responder"|"ocsp-not-current"|
+///  "ocsp-unknown-status"}]}]}. OCSP responses are verified: signature, responder (the issuing
+///  CA or a certificate it delegated with id-kp-OCSPSigning), responder chain to the roots,
+///  thisUpdate/nextUpdate around the time-stamp that protects the /DSS, and status; a rejected
+///  response is reported with its reason plus "missing-revocation" unless other data covers
+///  the certificate. NULL on failure. Free with nexpdf_free_string.
+inline std::string validate_lta_json(const std::vector<uint8_t>& data, const std::optional<std::string>& trust_roots_pem = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_string(::nexpdf_validate_lta_json(data.data(), data.size(), detail::c_str(trust_roots_pem)));
+}
+
+/// Registers TrueType font data for PDF/A and PDF/UA font substitution (non-embedded fonts with
+///  the same PostScript or family name use it). Returns the PostScript name, or NULL when the
+///  data is not a TrueType font with glyf outlines. Free with nexpdf_free_string.
+inline std::string register_substitute_font(const std::vector<uint8_t>& data) {
+    ::nexpdf_clear_error();
+    return detail::take_string(::nexpdf_register_substitute_font(data.data(), data.size()));
+}
+
+/// Converts an Excel (.xlsx) workbook into a new PDF document; NOW() and TODAY() in formulas
+///  without a cached value return the wall-clock time clock_unix_seconds (seconds from
+///  1970-01-01 00:00, fractions allowed, no time zone applied). NULL on error (module:
+///  conversion).
+inline Document open_xlsx_with_clock(const std::vector<uint8_t>& data, double clock_unix_seconds) {
+    ::nexpdf_clear_error();
+    return Document::adopt(::nexpdf_open_xlsx_with_clock(data.data(), data.size(), clock_unix_seconds));
+}
+
+/// Converts a Word (.docx) document into a new PDF document. options_json (NULL or "" =
+///  defaults): {"show_comments": false, "show_revisions": false}. show_comments draws the
+///  comments in balloons in a markup area at the right of each page (the page content scaled
+///  down, as Word prints with markup); comments are always exported as PDF text annotations
+///  anchored at the commented text. show_revisions shows tracked changes as markup (coloured
+///  underlined insertions, struck deletions, change bars) instead of the final document.
+///  NULL on error (module: conversion).
+inline Document open_docx_with_options_json(const std::vector<uint8_t>& data, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return Document::adopt(::nexpdf_open_docx_with_options_json(data.data(), data.size(), detail::c_str(options_json)));
+}
+
+/// Sets cells of an Excel (.xlsx) workbook, recalculates every formula and returns the new
+///  workbook; empty on failure (module: conversion). Styles, merged cells, charts and every part
+///  not edited are kept. edits_json: {"sheet": "Budget", "edits": [{"cell": "C2", "value": 6.5},
+///  {"cell": "Summary!B1", "value": "=SUM(Budget!D1:D3)"}, {"cell": "A9", "text": "=as text"},
+///  {"cell": "B3", "value": null}], "ranges": [{"start": "A10", "rows": [["Tea", 2, "=B10*3"]]}],
+///  "recalculate": true, "clock_unix_seconds": 1767225600, "rand_seed": 7} (or just the edits
+///  array). A value is a number, true/false, text (text starting with "=" is a formula) or null
+///  (clears the cell); "formula" and "text" say which explicitly. Shared formulas are expanded
+///  when one of their cells changes; changing a cell inside an array formula other than its first
+///  cell fails. Free with nexpdf_free_bytes.
+inline std::vector<uint8_t> xlsx_edit(const std::vector<uint8_t>& data, const std::optional<std::string>& edits_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_xlsx_edit(data.data(), data.size(), detail::c_str(edits_json)));
+}
+
+/// The cells of an Excel (.xlsx) workbook: {"sheets": [{"name": "Budget", "cells": [{"cell":
+///  "B2", "row": 2, "col": 1, "type": "number", "value": 3, "formula": "SUM(B1:B1)"}]}]}; type is
+///  number, text, bool or error (value is then the error, such as "#DIV/0!"). options_json (NULL
+///  = all cells, values cached in the file): {"sheet": "Budget", "range": "A1:D20",
+///  "recalculate": false, "clock_unix_seconds": ..., "rand_seed": ...}. NULL on failure (module:
+///  conversion). Free with nexpdf_free_string.
+inline std::string xlsx_cells_json(const std::vector<uint8_t>& data, const std::optional<std::string>& options_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_string(::nexpdf_xlsx_cells_json(data.data(), data.size(), detail::c_str(options_json)));
+}
+
+/// Applies text operations to a Word (.docx) document and returns the new document; empty on
+///  failure (module: conversion). ops_json is an array run in order: {"op": "replace", "find":
+///  "{{client}}", "replace": "ACME", "match_case": true, "required": false} (body, headers,
+///  footers and notes, also across runs; the text takes the format where the match starts),
+///  {"op": "set_text", "paragraph": 0, "text": "..."}, {"op": "insert", "after": 3 | "before": 3 |
+///  "at": "start" | "end", "text": "...", "style": "Heading2"} (without style it copies the
+///  neighbouring paragraph's settings), {"op": "delete", "paragraph": 5}. Paragraph indices are
+///  those of nexpdf_docx_paragraphs_json, as the previous operations left them; \n in text is a
+///  line break, \t a tab. Free with nexpdf_free_bytes.
+inline std::vector<uint8_t> docx_edit(const std::vector<uint8_t>& data, const std::optional<std::string>& ops_json = std::nullopt) {
+    ::nexpdf_clear_error();
+    return detail::take_bytes(::nexpdf_docx_edit(data.data(), data.size(), detail::c_str(ops_json)));
+}
+
+/// The paragraphs of a Word (.docx) document, table cells included: [{"index": 0, "style":
+///  "Title", "text": "...", "in_table": false}]. NULL on failure (module: conversion). Free with
+///  nexpdf_free_string.
+inline std::string docx_paragraphs_json(const std::vector<uint8_t>& data) {
+    ::nexpdf_clear_error();
+    return detail::take_string(::nexpdf_docx_paragraphs_json(data.data(), data.size()));
 }

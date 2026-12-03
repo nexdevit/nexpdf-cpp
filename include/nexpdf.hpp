@@ -11,7 +11,10 @@
 #include <cctype>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -145,9 +148,10 @@ public:
     /// FictionBook / XPS books and CBZ comics are converted. A password opens encrypted files.
     static Document open_bytes(const std::vector<uint8_t>& data, const std::optional<std::string>& password = std::nullopt) {
         ::nexpdf_clear_error();
-        if (password) return adopt(::nexpdf_open_bytes_with_password(data.data(), data.size(), password->c_str()));
+        // Office files, books and comics are converted; they carry no PDF password.
         if (detail::is_ebook_zip(data)) return adopt(::nexpdf_open_ebook(data.data(), data.size()));
         if (detail::is_zip(data)) return adopt(::nexpdf_open_office(data.data(), data.size()));
+        if (password) return adopt(::nexpdf_open_bytes_with_password(data.data(), data.size(), password->c_str()));
         return adopt(::nexpdf_open_bytes(data.data(), data.size()));
     }
 
@@ -212,6 +216,69 @@ inline int32_t activate_license(const std::string& key_or_xml, const std::string
 }
 
 #include "nexpdf/generated_functions.inc"
+
+/// A time-stamp authority given by the application: receives the DER RFC 3161 TimeStampReq and
+/// returns the DER TimeStampResp (or TimeStampToken), e.g. from an HTTP POST with Content-Type
+/// application/timestamp-query to the authority of your choice.
+using TsaCallback = std::function<std::vector<uint8_t>(const std::vector<uint8_t>& request)>;
+
+namespace detail {
+
+struct TsaState {
+    std::mutex m;
+    std::shared_ptr<TsaCallback> fn;
+};
+
+inline TsaState& tsa_state() {
+    static TsaState s;
+    return s;
+}
+
+/// The C callback: calls the registered std::function; the answer lives in a per-thread buffer
+/// until the next call on that thread (NexPDF copies it when this returns).
+inline int32_t tsa_trampoline(const uint8_t* request, size_t len, void*, const uint8_t** out_token, size_t* out_len) noexcept {
+    std::shared_ptr<TsaCallback> fn;
+    {
+        std::lock_guard<std::mutex> g(tsa_state().m);
+        fn = tsa_state().fn;
+    }
+    if (!fn || !out_token || !out_len) return 1;
+    thread_local std::vector<uint8_t> answer;
+    try {
+        answer = (*fn)(std::vector<uint8_t>(request, request + len));
+    } catch (...) {
+        return 1;
+    }
+    if (answer.empty()) return 2;
+    *out_token = answer.data();
+    *out_len = answer.size();
+    return 0;
+}
+
+}  // namespace detail
+
+/// Registers a process-wide time-stamp authority (an empty function clears it). Used when no
+/// "tsa_url" is given by add_document_timestamp(_bytes), and by sign_pkcs12 /
+/// complete_external_signature with "level" B-T, B-LT or B-LTA; "tsa_url" always wins. The
+/// callback may run on any thread calling NexPDF and must not call set_tsa_callback. If it throws,
+/// the NexPDF call fails with "TSA callback failed (code 1)"; an empty answer gives code 2.
+inline void set_tsa_callback(TsaCallback callback) {
+    if (!callback) {
+        ::nexpdf_set_tsa_callback(nullptr, nullptr);
+        std::lock_guard<std::mutex> g(detail::tsa_state().m);
+        detail::tsa_state().fn.reset();
+        return;
+    }
+    auto fn = std::make_shared<TsaCallback>(std::move(callback));
+    {
+        std::lock_guard<std::mutex> g(detail::tsa_state().m);
+        detail::tsa_state().fn = std::move(fn);
+    }
+    ::nexpdf_set_tsa_callback(&detail::tsa_trampoline, nullptr);
+}
+
+/// Unregisters the time-stamp authority callback (B-T and later then need "tsa_url" again).
+inline void clear_tsa_callback() { set_tsa_callback(nullptr); }
 
 /// Whether the active license unlocks module (annotations, forms, editor, security, redaction,
 /// signatures, conversion, ocr, standards).

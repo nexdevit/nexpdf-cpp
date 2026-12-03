@@ -1,11 +1,18 @@
 // End-to-end test against the native library. The licensed part runs when NEXPDF_LICENSE holds a key or
 // a license.xml path (platform $NEXPDF_PLATFORM, default "server"; app id $NEXPDF_APP_ID, default "sdk-tests").
+// The TSA callback part also needs NEXPDF_MOCK_PKI (target/debug/examples/mock_pki_server).
 #include "nexpdf.hpp"
+#include "nexpdf/sync.hpp"  // net::post for the test TSA
 
+#include <atomic>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #define CHECK(c)                                                                     \
     do {                                                                             \
@@ -28,6 +35,69 @@ static std::string error_of(F f) {
 static std::string env(const char* name, const char* fallback) {
     const char* v = std::getenv(name);
     return v && *v ? v : fallback;
+}
+
+/// The test PKI server: prints one JSON line ({"base","tsa_url",...}) and serves until stdin closes.
+struct MockPki {
+    pid_t pid = -1;
+    int in = -1;
+    std::string tsa_url;
+
+    explicit MockPki(const std::string& exe) {
+        int to[2], from[2];
+        CHECK(::pipe(to) == 0 && ::pipe(from) == 0);
+        pid = ::fork();
+        CHECK(pid >= 0);
+        if (pid == 0) {
+            ::dup2(to[0], 0);
+            ::dup2(from[1], 1);
+            ::close(to[1]);
+            ::close(from[0]);
+            ::execl(exe.c_str(), exe.c_str(), static_cast<char*>(nullptr));
+            ::_exit(127);
+        }
+        ::close(to[0]);
+        ::close(from[1]);
+        in = to[1];
+        std::string line;
+        char c;
+        while (::read(from[0], &c, 1) == 1 && c != '\n') line += c;
+        ::close(from[0]);
+        tsa_url = nexdevit::nexpdf::json::parse(line).str("tsa_url");
+        CHECK(!tsa_url.empty());
+    }
+    ~MockPki() {
+        ::close(in);
+        int st;
+        ::waitpid(pid, &st, 0);
+    }
+};
+
+static void test_tsa_callback(const std::string& mock_pki, const std::string& fixture) {
+    namespace nx = nexdevit::nexpdf;
+    MockPki pki(mock_pki);
+    std::atomic<int> calls{0};
+    nx::set_tsa_callback([&](const std::vector<uint8_t>& req) {
+        ++calls;
+        auto r = nx::net::post(pki.tsa_url, "application/timestamp-query", std::string(req.begin(), req.end()));
+        if (r.status != 200) throw std::runtime_error("TSA: HTTP " + std::to_string(r.status));
+        return std::vector<uint8_t>(r.body.begin(), r.body.end());
+    });
+    auto blank = nx::Document::open(fixture);
+    auto signed_pdf = blank.sign_pkcs12({}, std::nullopt, std::string(R"({"name":"Ana","level":"B-T"})"));
+    CHECK(calls == 1);
+    std::string v = nx::verify_signatures_json(signed_pdf);
+    CHECK(v.find(R"("timestamp":true)") != std::string::npos && v.find(R"("timestamp_ok":true)") != std::string::npos);
+    auto ts = nx::add_document_timestamp_bytes(signed_pdf, std::nullopt);
+    CHECK(calls == 2);
+    CHECK(nx::verify_signatures_json(ts).find(R"("document_timestamp":true)") != std::string::npos);
+
+    nx::set_tsa_callback([](const std::vector<uint8_t>&) -> std::vector<uint8_t> { throw std::runtime_error("offline"); });
+    CHECK(error_of([&] { nx::add_document_timestamp_bytes(signed_pdf, std::nullopt); }).find("TSA callback failed") != std::string::npos);
+
+    nx::clear_tsa_callback();
+    CHECK(error_of([&] { blank.sign_pkcs12({}, std::nullopt, std::string(R"({"name":"Ana","level":"B-T"})")); }).find("tsa_url") != std::string::npos);
+    CHECK(calls == 2);
 }
 
 int main(int argc, char** argv) {
@@ -91,6 +161,12 @@ int main(int argc, char** argv) {
     CHECK(nexdevit::nexpdf::Document::open(dir + "comic.cbz").page_count() == 2);
     auto moved = std::move(doc);
     CHECK(!doc && moved);
-    std::cout << "ok (licensed)\n";
+    std::string mock_pki = env("NEXPDF_MOCK_PKI", "");
+    if (mock_pki.empty()) {
+        std::cout << "ok (licensed; set NEXPDF_MOCK_PKI to run the TSA callback part)\n";
+        return 0;
+    }
+    test_tsa_callback(mock_pki, fixture);
+    std::cout << "ok (licensed, TSA callback)\n";
     return 0;
 }
